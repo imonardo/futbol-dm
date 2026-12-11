@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/2.47.0/iconfont/tabler-icons.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
 <style>
   :root{
     --bg: #F7F5F0;
@@ -185,7 +185,26 @@
   .chip-P{background:var(--terra-soft);color:var(--terra);}
   .chip-X{background:var(--bg);color:var(--muted);border:1px dashed var(--line);}
 
-  .form-strip{display:flex;gap:4px;}
+  .form-strip{display:flex;gap:4px;flex-wrap:wrap;}
+  a.streak-chip{text-decoration:none;}
+  a.streak-chip:hover{outline:1.5px solid var(--ink);outline-offset:1px;}
+  .chart-tip{
+    position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;z-index:5;
+    background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 10px;
+    font-size:12px;color:var(--ink-soft);box-shadow:0 2px 8px rgba(0,0,0,.08);white-space:nowrap;
+  }
+  .chart-tip strong{font-family:var(--font-mono);font-size:14px;color:var(--ink);}
+  table.stat-table.tabla-estatica tbody tr:hover{background:none;cursor:default;}
+  .team-dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink);margin-right:6px;vertical-align:-1px;}
+  .team-dot-b{background:#fff;}
+  .team-dot-n{background:var(--ink);}
+  .marcador-goles{display:flex;align-items:center;justify-content:center;gap:22px;margin:6px 0 4px;}
+  .marcador-num{font-family:var(--font-display);font-size:48px;font-weight:600;line-height:1.1;}
+  .marcador-eq{font-family:var(--font-display);font-size:14px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);width:70px;}
+  .equipo-partido.eq-blanco{border-top:4px solid var(--line);}
+  .equipo-partido.eq-negro{border-top:4px solid var(--ink);}
+  a.link-jugador{color:inherit;text-decoration:none;border-bottom:1px dotted var(--muted);}
+  a.link-jugador:hover{color:var(--grass);border-bottom-color:var(--grass);}
 
   /* ---- chip dividido J/C + resultado (parejas) ---- */
   .dual-chip{
@@ -210,6 +229,9 @@
   button.btn.danger{background:var(--paper);color:var(--terra);border-color:var(--terra-soft);}
   button.btn.danger:hover{background:var(--terra-soft);}
   button.btn:disabled{opacity:0.4;cursor:not-allowed;}
+  a.btn{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-body);font-size:13.5px;font-weight:500;padding:9px 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;text-decoration:none;}
+  a.btn.secondary{background:var(--paper);color:var(--ink);border-color:var(--line);}
+  a.btn.secondary:hover{border-color:var(--ink);}
 
   input[type=text],input[type=password],input[type=date],input[type=number],select{
     font-family:var(--font-body);font-size:14px;padding:9px 12px;border:1px solid var(--line);
@@ -229,6 +251,29 @@
     box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:200;opacity:0;transition:opacity 0.2s;pointer-events:none;
   }
   .toast.show{opacity:1;}
+
+  /* ---- celular ---- */
+  @media (max-width:600px){
+    #app{padding:0 12px 60px;}
+    body{font-size:14px;}
+    .card{padding:14px;}
+    .metric{padding:12px;}
+    .metric .value{font-size:22px;}
+    .tab-btn{padding:12px 12px 10px;}
+    .brand-text h1{font-size:19px;}
+    .topbar-meta{font-size:11px;}
+    table.stat-table{font-size:13px;}
+    table.stat-table th{padding:8px 7px;}
+    table.stat-table td{padding:8px 7px;}
+    /* la primera columna (el nombre) queda fija al deslizar la tabla */
+    table.stat-table th:first-child,table.stat-table td:first-child{position:sticky;left:0;z-index:1;background:var(--paper);box-shadow:1px 0 0 var(--line);}
+    table.stat-table tbody tr:hover td:first-child{background:var(--grass-soft);}
+    table.stat-table.tabla-estatica tbody tr:hover td:first-child{background:var(--paper);}
+    .marcador-num{font-size:40px;}
+    .marcador-goles{gap:12px;}
+    .marcador-eq{width:auto;font-size:12px;}
+    .section-title{font-size:12px;}
+  }
 
   .loading-wrap{display:flex;align-items:center;justify-content:center;padding:60px;color:var(--muted);font-size:13px;}
 </style>
@@ -646,6 +691,84 @@ function renderMatrizParejas(container, jugadores, metricaId, minPartidos){
   });
   html += `</tbody></table></div>`;
   container.innerHTML = html;
+}
+
+/* ============== RATING (ELO POR EQUIPOS) ==============
+   Cada jugador arranca en 1500. En cada partido la fuerza de un equipo es el promedio
+   de los ratings de sus jugadores; la expectativa del Blanco es 1/(1+10^((RN-RB)/400)).
+   Todos los del equipo ganan o pierden los mismos puntos: K * mov * (resultado - expectativa),
+   con resultado 1/0.5/0 y mov = ln(dif.goles+1)/ln(4) (una diferencia de 3 goles vale x1; un empate, x1).
+   K=32 con mov fue la combinacion que mejor predijo los partidos del historial. */
+
+const ELO_BASE = 1500;
+const ELO_K = 32;
+
+function partidosOrdenados(matches){
+  // orden estable por fecha (los del mismo dia quedan en el orden en que se cargaron)
+  return matches.map((m,i)=>({m,i})).sort((a,b)=> a.m.date.localeCompare(b.m.date) || a.i-b.i).map(x=>x.m);
+}
+
+function calcularElo(matches){
+  const ratings = {};      // key -> rating actual
+  const hist = {};         // key -> [{match, antes, despues, delta, resultado}]
+  const porPartido = new Map(); // match -> {pre:{key:rating}, mediaBlanco, mediaNegro, expBlanco, delta}
+  const r = k => ratings[k] ?? ELO_BASE;
+  for(const m of partidosOrdenados(matches)){
+    const keys = Object.keys(m.lineup);
+    const blancos = keys.filter(k=>m.lineup[k]===0), negros = keys.filter(k=>m.lineup[k]===1);
+    if(!blancos.length || !negros.length) continue;
+    const pre = {};
+    keys.forEach(k => pre[k] = r(k));
+    const media = arr => arr.reduce((s,k)=>s+pre[k],0)/arr.length;
+    const mb = media(blancos), mn = media(negros);
+    const expB = 1/(1+Math.pow(10,(mn-mb)/400));
+    const resB = m.golesBlanco>m.golesNegro ? 1 : m.golesBlanco<m.golesNegro ? 0 : 0.5;
+    const dif = Math.abs(m.golesBlanco-m.golesNegro);
+    const mov = dif === 0 ? 1 : Math.log(dif+1)/Math.log(4); // un empate pesa como un partido normal
+    const deltaB = ELO_K * mov * (resB - expB);
+    for(const k of keys){
+      const d = m.lineup[k]===0 ? deltaB : -deltaB;
+      ratings[k] = pre[k] + d;
+      (hist[k] || (hist[k] = [])).push({match:m, antes:pre[k], despues:ratings[k], delta:d, resultado: resultadoEquipo(m, m.lineup[k])});
+    }
+    porPartido.set(m, {pre, mediaBlanco:mb, mediaNegro:mn, expBlanco:expB, deltaBlanco:deltaB});
+  }
+  return {ratings, hist, porPartido, rating: k => r(k)};
+}
+
+function expectativa(mediaA, mediaB){ return 1/(1+Math.pow(10,(mediaB-mediaA)/400)); }
+
+/* Busca las divisiones mas parejas de `jugadores` en dos equipos segun el rating.
+   `fijos` = {key:'A'|'B'} se respetan. Devuelve las `cuantas` mejores. */
+function sugerirEquipos(jugadores, rating, fijos, cuantas){
+  const n = jugadores.length;
+  const tamA = Math.floor(n/2), tamanos = n%2===0 ? [tamA] : [tamA, tamA+1];
+  const hayFijos = jugadores.some(k => fijos[k]);
+  const res = [];
+  const vistos = new Set();
+  for(const tA of tamanos){
+    const elegidos = [];
+    (function rec(i){
+      if(elegidos.length === tA){
+        const setA = new Set(elegidos);
+        const A = jugadores.filter(k=>setA.has(k)), B = jugadores.filter(k=>!setA.has(k));
+        if(A.some(k=>fijos[k]==='B') || B.some(k=>fijos[k]==='A')) return;
+        // sin fijos y con tamanos iguales, A/B y B/A son la misma division
+        const firma = (!hayFijos && A.length===B.length) ? [A.join('|'), B.join('|')].sort().join(' vs ') : A.join('|');
+        if(vistos.has(firma)) return;
+        vistos.add(firma);
+        const media = arr => arr.reduce((s,k)=>s+rating(k),0)/arr.length;
+        const mA = media(A), mB = media(B);
+        res.push({A, B, mediaA:mA, mediaB:mB, dif:Math.abs(mA-mB), expA: expectativa(mA,mB)});
+        return;
+      }
+      if(i >= n || n - i < tA - elegidos.length) return;
+      elegidos.push(jugadores[i]); rec(i+1); elegidos.pop();
+      rec(i+1);
+    })(0);
+  }
+  res.sort((a,b)=> a.dif-b.dif);
+  return res.slice(0, cuantas);
 }
 
 /* ============== ESTADO Y PERSISTENCIA ============== */
@@ -1082,6 +1205,7 @@ function dn(key){ return escapeHtml(displayName(key)); }
 
 const TABS = [
   {id:'individual', label:'Individual', icon:'ti-user'},
+  {id:'partidos', label:'Partidos', icon:'ti-calendar'},
   {id:'parejas', label:'Parejas', icon:'ti-users'},
   {id:'equipos', label:'Armar equipos', icon:'ti-layout-grid'},
   {id:'color', label:'Color', icon:'ti-circle-half-2'},
@@ -1102,6 +1226,7 @@ function renderShell(){
     </div>
     <div class="tabs" id="tabs"></div>
     <div id="view-individual" class="view"></div>
+    <div id="view-partidos" class="view"></div>
     <div id="view-parejas" class="view"></div>
     <div id="view-equipos" class="view"></div>
     <div id="view-color" class="view"></div>
@@ -1128,11 +1253,7 @@ function renderTabs(){
     </button>
   `).join('');
   tabsEl.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      STATE.tab = btn.dataset.tab;
-      renderTabs();
-      renderActiveView();
-    });
+    btn.addEventListener('click', () => irA('#' + btn.dataset.tab));
   });
 }
 
@@ -1141,6 +1262,7 @@ function renderActiveView(){
   const el = document.getElementById('view-'+STATE.tab);
   el.classList.add('active');
   if(STATE.tab==='individual') renderIndividualView(el);
+  else if(STATE.tab==='partidos') renderPartidosView(el);
   else if(STATE.tab==='parejas') renderParejasView(el);
   else if(STATE.tab==='equipos') renderEquiposView(el);
   else if(STATE.tab==='color') renderColorView(el);
@@ -1150,7 +1272,70 @@ function renderActiveView(){
 async function boot(){
   await Promise.all([loadData(), loadWhatsapp()]);
   STATE.loaded = true;
+  aplicarHash(false);
   renderShell();
+  scrollSegunHash();
+  window.addEventListener('hashchange', () => { aplicarHash(true); });
+}
+
+/* ============== LINKS PROPIOS (#hash) ==============
+   #individual, #partidos, #parejas, #equipos, #color, #admin
+   #jugador/<key>  -> ficha del jugador     #partido/<token> -> ficha del partido */
+
+function linkJugador(key){ return '#jugador/' + encodeURIComponent(key); }
+function linkPartido(m){ return '#partido/' + encodeURIComponent(tokenPartido(m)); }
+// los partidos de Supabase tienen id; uno recien cargado puede no tenerlo todavia
+function tokenPartido(m){ return m.id || ('n' + STATE.matches.indexOf(m)); }
+function partidoPorToken(t){
+  return STATE.matches.find(m => m.id === t) || (t.startsWith('n') ? STATE.matches[parseInt(t.slice(1),10)] : undefined);
+}
+
+function irA(hash){
+  if(location.hash === hash) aplicarHash(true);
+  else location.hash = hash;
+}
+
+function aplicarHash(render){
+  const raw = location.hash.replace(/^#/, '');
+  const [ruta, ...resto] = raw.split('/');
+  const arg = resto.length ? decodeURIComponent(resto.join('/')) : '';
+  if(ruta === 'jugador' && STATE.players.includes(arg)){
+    STATE.tab = 'individual';
+    _individualSelected = arg;
+  } else if(ruta === 'partido' && partidoPorToken(arg)){
+    STATE.tab = 'partidos';
+    _partidoSeleccionado = arg;
+  } else if(ruta === 'partidos'){
+    STATE.tab = 'partidos';
+    _partidoSeleccionado = null;
+  } else if(TABS.some(t => t.id === ruta)){
+    STATE.tab = ruta;
+  }
+  if(render && document.getElementById('tabs')){
+    renderTabs();
+    renderActiveView();
+    scrollSegunHash();
+  }
+}
+
+function scrollSegunHash(){
+  const h = location.hash;
+  if(h.startsWith('#jugador/')){
+    const d = document.getElementById('ind-detail');
+    if(d) d.scrollIntoView({behavior:'smooth', block:'start'});
+  } else {
+    window.scrollTo({top:0});
+  }
+}
+
+function copiarLink(hash){
+  const url = location.href.split('#')[0] + hash;
+  const ok = () => showToast('Link copiado');
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(url).then(ok, () => prompt('Copiá el link:', url));
+  } else {
+    prompt('Copiá el link:', url);
+  }
 }
 
 /* ============== VISTA INDIVIDUAL ============== */
@@ -1176,6 +1361,8 @@ function renderIndividualView(el){
   const matches = matchesFiltered();
   const conPartidos = statsGrupoIndividual(matches, STATE.players).filter(s=>s.J>0);
   const allStats = conPartidos.filter(s => s.J >= _minPartidos);
+  const elo = calcularElo(STATE.matches);
+  allStats.forEach(s => s.elo = elo.ratings[s.jugador] ?? null);
   const ocultos = conPartidos.length - allStats.length;
 
   // fechas min/max del dataset para los placeholders
@@ -1211,6 +1398,7 @@ function renderIndividualView(el){
         <table class="stat-table" id="ind-table"></table>
       </div>
     </div>
+    ${!activo ? `<p style="font-size:11.5px;color:var(--muted);margin:8px 2px 0;">Rating: puntaje tipo Elo calculado con todo el historial. Todos arrancan en 1500 y en cada partido suben o bajan según el resultado, la diferencia de goles y lo fuerte que era el rival.</p>` : ''}
     <div id="ind-detail" style="margin-top:24px;"></div>
   `;
 
@@ -1251,6 +1439,7 @@ const IND_COLS_BASE = [
 ];
 const IND_COLS_SIN_FILTRO = [
   ...IND_COLS_BASE,
+  {key:'elo', label:'Rating', num:true},
   {key:'rachaActual', label:'Racha actual', num:false},
   {key:'ultimaFecha', label:'Ultimo partido', num:true}
 ];
@@ -1259,7 +1448,7 @@ function renderIndividualTable(stats, conFiltro){
   const cols = conFiltro ? IND_COLS_BASE : IND_COLS_SIN_FILTRO;
 
   // si el sort activo era por una col que ya no existe, resetear
-  if(conFiltro && (_individualSort.key==='rachaActual' || _individualSort.key==='ultimaFecha')){
+  if(conFiltro && (_individualSort.key==='rachaActual' || _individualSort.key==='ultimaFecha' || _individualSort.key==='elo')){
     _individualSort = {key:'J', dir:-1};
   }
 
@@ -1296,6 +1485,7 @@ function renderIndividualTable(stats, conFiltro){
           <td class="num">${fmtPct(s.ratioGP)}</td>
           <td class="num">${fmtPct(s.pctPuntos)}</td>
           ${!conFiltro ? `
+          <td class="num">${s.elo===null ? '—' : Math.round(s.elo)}</td>
           <td class="num">${rachaLabel(s.rachas.actual)}</td>
           <td class="num" style="font-family:var(--font-mono);font-size:12.5px;">${s.ultimaFecha ? fmtDate(s.ultimaFecha) : '—'}</td>
           ` : ''}
@@ -1312,11 +1502,7 @@ function renderIndividualTable(stats, conFiltro){
     });
   });
   table.querySelectorAll('tbody tr').forEach(tr => {
-    tr.addEventListener('click', () => {
-      _individualSelected = tr.dataset.jugador;
-      renderPlayerDetail(_individualSelected, matchesFiltered(), filtroActivo());
-      document.getElementById('ind-detail').scrollIntoView({behavior:'smooth', block:'nearest'});
-    });
+    tr.addEventListener('click', () => irA(linkJugador(tr.dataset.jugador)));
   });
 }
 
@@ -1335,9 +1521,9 @@ function rachaLabel(actual){
   return `<span class="${cls}" style="font-weight:600;">${actual.cant} ${word}</span>`;
 }
 
-function formStrip(historial){
-  const last = historial.slice(-10);
-  return `<div class="form-strip">${last.map(r=>`<span class="streak-chip chip-${r}">${r}</span>`).join('')}</div>`;
+function formStrip(historialDetalle){
+  const last = historialDetalle.slice(-10);
+  return `<div class="form-strip">${last.map(x=>`<a href="${linkPartido(x.match)}" class="streak-chip chip-${x.resultado}" title="${fmtDate(x.match.date)} · ${x.match.golesBlanco}-${x.match.golesNegro}">${x.resultado}</a>`).join('')}</div>`;
 }
 
 function renderPlayerDetail(jugador, matches, conFiltro){
@@ -1356,11 +1542,16 @@ function renderPlayerDetail(jugador, matches, conFiltro){
   const subtitulo = conFiltro
     ? `Ficha de jugador — ${dn(jugador)} <span style="font-size:12px;font-weight:400;color:var(--grass);">(filtrado: ${s.J} partidos)</span>`
     : `Ficha de jugador — ${dn(jugador)}`;
+  const elo = calcularElo(STATE.matches);
+  const histElo = elo.hist[jugador] || [];
 
   detail.innerHTML = `
-    <div class="section-title">${subtitulo}</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+      <div class="section-title" style="margin:0;">${subtitulo}</div>
+      <button class="btn secondary" id="ficha-link" style="padding:5px 12px;font-size:12px;"><i class="ti ti-link" aria-hidden="true"></i> Copiar link</button>
+    </div>
     <div class="grid-4" style="margin-bottom:16px;">
-      <div class="metric"><p class="label">Partidos jugados</p><p class="value">${s.J}</p></div>
+      <div class="metric"><p class="label">Partidos jugados</p><p class="value">${s.J}</p><p class="sub">último: ${fmtDate(s.ultimaFecha)}</p></div>
       <div class="metric"><p class="label">Ganados / Empatados / Perdidos</p><p class="value"><span class="g">${s.G}</span> / <span class="e">${s.E}</span> / <span class="p">${s.P}</span></p></div>
       <div class="metric"><p class="label">Ratio G/(G+P)</p><p class="value">${fmtPct(s.ratioGP)}</p></div>
       <div class="metric"><p class="label">% Puntos (3G+E)/3J</p><p class="value">${fmtPct(s.pctPuntos)}</p></div>
@@ -1370,7 +1561,7 @@ function renderPlayerDetail(jugador, matches, conFiltro){
       <div class="metric"><p class="label">Maxima racha de ganados</p><p class="value g">${s.rachas.maxG}</p></div>
       <div class="metric"><p class="label">Maxima racha de perdidos</p><p class="value p">${s.rachas.maxP}</p></div>
       <div class="metric"><p class="label">Maxima racha de empatados</p><p class="value e">${s.rachas.maxE}</p></div>
-      <div class="metric"><p class="label">Ultimo partido jugado</p><p class="value" style="font-size:18px;">${fmtDate(s.ultimaFecha)}</p></div>
+      <div class="metric"><p class="label">Rating actual</p><p class="value">${histElo.length ? Math.round(elo.ratings[jugador]) : '—'}</p><p class="sub">${posicionRating(elo, jugador)}</p></div>
     </div>
     ` : ''}
     <div class="${conFiltro ? 'grid-2' : 'grid-3'}" style="margin-bottom:16px;">
@@ -1400,18 +1591,150 @@ function renderPlayerDetail(jugador, matches, conFiltro){
       <p class="label" style="font-size:11px;text-transform:uppercase;color:var(--muted);margin:0 0 10px;">
         ${conFiltro ? 'Partidos en el intervalo' : 'Ultimos partidos jugados'}
       </p>
-      ${formStrip(s.historial)}
+      ${formStrip(s.historialDetalle)}
+      <p style="font-size:11px;color:var(--muted);margin:8px 0 0;">Tocá un partido para ver la ficha.</p>
     </div>
     ${tablasRendimientoHtml(jugador, matches)}
+    ${histElo.length >= 2 ? `
+    <div class="section-title" style="margin-top:24px;">Evolución del rating <span style="font-size:11px;font-weight:400;text-transform:none;">(todo el historial)</span></div>
+    <div class="card" id="elo-chart-card" style="position:relative;">
+      <div id="elo-chart"></div>
+    </div>` : ''}
+    ${tablaPorAnioHtml(jugador)}
   `;
+  document.getElementById('ficha-link').addEventListener('click', () => copiarLink(linkJugador(jugador)));
+  if(histElo.length >= 2) dibujarGraficoElo(document.getElementById('elo-chart'), histElo);
   // click en una fila de las tablitas -> abre la ficha de ese jugador
   detail.querySelectorAll('table.ficha-top tbody tr').forEach(tr => {
-    tr.addEventListener('click', () => {
-      _individualSelected = tr.dataset.jugador;
-      renderPlayerDetail(_individualSelected, matchesFiltered(), filtroActivo());
-      detail.scrollIntoView({behavior:'smooth', block:'start'});
-    });
+    tr.addEventListener('click', () => irA(linkJugador(tr.dataset.jugador)));
   });
+}
+
+// "3° de 44 con 5+ PJ" (misma regla que el minimo del ranking)
+function posicionRating(elo, jugador){
+  const pj = (elo.hist[jugador] || []).length;
+  if(!pj) return '';
+  const min = Math.max(1, _minPartidos);
+  if(pj < min) return `menos de ${min} PJ, fuera del ranking`;
+  const lista = Object.keys(elo.hist).filter(k => elo.hist[k].length >= min).sort((a,b)=> elo.ratings[b]-elo.ratings[a]);
+  return `${lista.indexOf(jugador)+1}° de ${lista.length} con ${min}+ PJ`;
+}
+
+function tablaPorAnioHtml(jugador){
+  const porAnio = {};
+  for(const x of partidosDeJugador(STATE.matches, jugador)){
+    const a = x.match.date.slice(0,4);
+    const o = porAnio[a] || (porAnio[a] = {J:0,G:0,E:0,P:0});
+    o.J++; o[x.resultado]++;
+  }
+  const anios = Object.keys(porAnio).sort().reverse();
+  if(anios.length < 2) return '';
+  return `
+    <div class="section-title" style="margin-top:24px;">Por año <span style="font-size:11px;font-weight:400;text-transform:none;">(todo el historial)</span></div>
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="table-scroll">
+        <table class="stat-table tabla-estatica">
+          <thead><tr><th>Año</th><th class="num">PJ</th><th class="num">G</th><th class="num">E</th><th class="num">P</th><th class="num">G/(G+P)</th><th class="num">% Puntos</th></tr></thead>
+          <tbody>${anios.map(a => { const o = porAnio[a]; const r = (o.G+o.P)>0 ? o.G/(o.G+o.P) : null; return `<tr>
+            <td class="rank-name">${a}</td><td class="num">${o.J}</td>
+            <td class="num g">${o.G}</td><td class="num e">${o.E}</td><td class="num p">${o.P}</td>
+            <td class="num" style="background:${colorSemaforo(r)};">${fmtPct(r)}</td>
+            <td class="num">${fmtPct((3*o.G+o.E)/(3*o.J))}</td></tr>`; }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+/* Grafico de linea del rating partido a partido (SVG, una sola serie, crosshair + tooltip) */
+function dibujarGraficoElo(cont, hist){
+  const W = Math.max(280, cont.clientWidth || 600), H = 230;
+  const M = {l:44, r:14, t:14, b:26};
+  const fecha = s => { const [y,m,d] = s.split('-').map(Number); return Date.UTC(y, m-1, d); };
+  const pts = [{t: fecha(hist[0].match.date) - 86400000*3, v: hist[0].antes, x0:true}]
+    .concat(hist.map(h => ({t: fecha(h.match.date), v: h.despues, h})));
+  // dos partidos el mismo dia: separarlos un poco para que no se pisen
+  for(let i=1;i<pts.length;i++) if(pts[i].t <= pts[i-1].t) pts[i].t = pts[i-1].t + 3600000*6;
+  const t0 = pts[0].t, t1 = pts[pts.length-1].t;
+  let vMin = Math.min(ELO_BASE, ...pts.map(p=>p.v)), vMax = Math.max(ELO_BASE, ...pts.map(p=>p.v));
+  const paso = (vMax - vMin) > 300 ? 100 : 50;
+  vMin = Math.floor((vMin - 10)/paso)*paso; vMax = Math.ceil((vMax + 10)/paso)*paso;
+  const X = t => M.l + (t - t0) / Math.max(1, t1 - t0) * (W - M.l - M.r);
+  const Y = v => M.t + (vMax - v) / (vMax - vMin) * (H - M.t - M.b);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); (parent||svg).appendChild(e); return e; };
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', '100%'); svg.setAttribute('height', H);
+  svg.setAttribute('role', 'img');
+  const ult = pts[pts.length-1];
+  svg.setAttribute('aria-label', `Rating partido a partido: arranca en ${Math.round(pts[0].v)} y hoy está en ${Math.round(ult.v)}`);
+  svg.style.display = 'block'; svg.style.touchAction = 'pan-y';
+  // grilla horizontal y eje y
+  for(let v = vMin; v <= vMax; v += paso){
+    el('line', {x1:M.l, x2:W-M.r, y1:Y(v), y2:Y(v), stroke: v===ELO_BASE ? '#B9B4A6' : '#ECE9E1', 'stroke-width':1, 'stroke-dasharray': v===ELO_BASE ? '4 3' : ''});
+    const tx = el('text', {x:M.l-8, y:Y(v)+4, 'text-anchor':'end', 'font-size':11, fill:'#8A8578', 'font-family':'JetBrains Mono, monospace'});
+    tx.textContent = v;
+  }
+  if(ELO_BASE % paso !== 0){
+    el('line', {x1:M.l, x2:W-M.r, y1:Y(ELO_BASE), y2:Y(ELO_BASE), stroke:'#B9B4A6', 'stroke-width':1, 'stroke-dasharray':'4 3'});
+  }
+  const lb = el('text', {x:W-M.r, y:Y(ELO_BASE)-5, 'text-anchor':'end', 'font-size':10.5, fill:'#8A8578'});
+  lb.textContent = 'inicial (1500)';
+  // eje x: un tick por año (el año del primer partido solo si no se pisa con el siguiente)
+  const yIni = new Date(t0).getUTCFullYear(), yFin = new Date(t1).getUTCFullYear();
+  const etiquetas = [];
+  for(let y = yIni; y <= yFin; y++){
+    const t = Date.UTC(y, 0, 1);
+    if(t > t1) continue;
+    etiquetas.push({y, x: X(Math.max(t, t0)), inicio: t < t0});
+  }
+  etiquetas.forEach((e, i) => {
+    const sig = etiquetas[i+1];
+    if(e.inicio && sig && sig.x - e.x < 48) return;
+    if(!e.inicio) el('line', {x1:e.x, x2:e.x, y1:H-M.b, y2:H-M.b+4, stroke:'#B9B4A6'});
+    const lab = el('text', {x:Math.min(e.x, W-M.r-16), y:H-6, 'text-anchor': e.inicio ? 'start' : 'middle', 'font-size':11, fill:'#8A8578', 'font-family':'JetBrains Mono, monospace'});
+    lab.textContent = e.y;
+  });
+  el('line', {x1:M.l, x2:W-M.r, y1:H-M.b, y2:H-M.b, stroke:'#161616', 'stroke-width':1});
+  // linea
+  el('path', {d: pts.map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+' '+Y(p.v).toFixed(1)).join(' '), fill:'none', stroke:'#4F6B47', 'stroke-width':2, 'stroke-linejoin':'round', 'stroke-linecap':'round'});
+  // ultimo valor con etiqueta directa
+  el('circle', {cx:X(ult.t), cy:Y(ult.v), r:4, fill:'#4F6B47', stroke:'#fff', 'stroke-width':2});
+  // capa de hover
+  const guia = el('line', {y1:M.t, y2:H-M.b, stroke:'#161616', 'stroke-width':1, opacity:0});
+  const punto = el('circle', {r:4.5, fill:'#4F6B47', stroke:'#fff', 'stroke-width':2, opacity:0});
+  const hit = el('rect', {x:M.l, y:0, width:W-M.l-M.r, height:H, fill:'transparent'});
+  cont.appendChild(svg);
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip';
+  cont.parentElement.appendChild(tip);
+  const datos = pts.filter(p => p.h);
+  function mostrar(clientX){
+    const rect = svg.getBoundingClientRect();
+    const sx = (clientX - rect.left) * (W / rect.width);
+    let best = datos[0], bd = Infinity;
+    for(const p of datos){ const d = Math.abs(X(p.t) - sx); if(d < bd){ bd = d; best = p; } }
+    guia.setAttribute('x1', X(best.t)); guia.setAttribute('x2', X(best.t)); guia.setAttribute('opacity', 0.35);
+    punto.setAttribute('cx', X(best.t)); punto.setAttribute('cy', Y(best.v)); punto.setAttribute('opacity', 1);
+    const h = best.h, m = h.match;
+    tip.textContent = '';
+    const v = document.createElement('strong'); v.textContent = Math.round(best.v); tip.appendChild(v);
+    const dl = document.createElement('span'); dl.className = h.delta >= 0 ? 'g' : 'p';
+    dl.textContent = ' ' + (h.delta >= 0 ? '+' : '−') + Math.abs(h.delta).toFixed(1); tip.appendChild(dl);
+    const l2 = document.createElement('div');
+    l2.textContent = `${fmtDate(m.date)} · ${h.resultado==='G'?'Ganó':h.resultado==='E'?'Empató':'Perdió'} ${m.golesBlanco}-${m.golesNegro}`;
+    tip.appendChild(l2);
+    tip.style.opacity = 1;
+    const px = X(best.t) * rect.width / W + (svg.getBoundingClientRect().left - cont.parentElement.getBoundingClientRect().left);
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(4, Math.min(cont.parentElement.clientWidth - tw - 4, px - tw/2)) + 'px';
+    tip.style.top = (Y(best.v) * rect.height / H + (rect.top - cont.parentElement.getBoundingClientRect().top) - tip.offsetHeight - 12) + 'px';
+  }
+  function ocultar(){ guia.setAttribute('opacity', 0); punto.setAttribute('opacity', 0); tip.style.opacity = 0; }
+  hit.addEventListener('pointermove', e => mostrar(e.clientX));
+  hit.addEventListener('pointerdown', e => mostrar(e.clientX));
+  // con mouse se esconde al salir; con el dedo queda visible hasta tocar otro punto
+  hit.addEventListener('pointerleave', e => { if(e.pointerType === 'mouse') ocultar(); });
 }
 
 function tablasRendimientoHtml(jugador, matches){
@@ -1448,6 +1771,128 @@ function tablasRendimientoHtml(jugador, matches){
   `;
 }
 
+
+/* ============== VISTA PARTIDOS ============== */
+
+let _partidoSeleccionado = null; // token del partido abierto (ver tokenPartido)
+let _partidosAnio = '';
+let _partidosJugador = '';
+
+function ganadorTexto(m){
+  return m.golesBlanco > m.golesNegro ? 'Blanco' : m.golesBlanco < m.golesNegro ? 'Negro' : 'Empate';
+}
+
+function renderPartidosView(el){
+  if(_partidoSeleccionado && partidoPorToken(_partidoSeleccionado)) return renderPartidoDetalle(el, partidoPorToken(_partidoSeleccionado));
+  const todos = partidosOrdenados(STATE.matches);
+  const numero = new Map(todos.map((m,i)=>[m, i+1]));
+  const anios = [...new Set(todos.map(m=>m.date.slice(0,4)))].sort().reverse();
+  let lista = todos.slice().reverse();
+  if(_partidosAnio) lista = lista.filter(m => m.date.startsWith(_partidosAnio));
+  if(_partidosJugador) lista = lista.filter(m => _partidosJugador in m.lineup);
+  const ju = _partidosJugador;
+  el.innerHTML = `
+    <div class="card filtros-partidos" style="margin-bottom:20px;padding:14px 20px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <select id="pt-anio" style="font-size:13px;padding:6px 10px;">
+          <option value="">Todos los años</option>
+          ${anios.map(a => `<option value="${a}" ${a===_partidosAnio?'selected':''}>${a}</option>`).join('')}
+        </select>
+        <select id="pt-jugador" style="font-size:13px;padding:6px 10px;max-width:240px;">
+          ${playerOptionsHtml(_partidosJugador).replace('Elegir jugador…', 'Todos los jugadores')}
+        </select>
+        <span style="font-size:12px;color:var(--muted);">${lista.length} partido${lista.length===1?'':'s'}</span>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden;">
+      ${lista.length === 0 ? `<div class="empty-state"><i class="ti ti-calendar-off"></i>No hay partidos con ese filtro.</div>` : `
+      <div class="table-scroll">
+        <table class="stat-table" id="pt-tabla">
+          <thead><tr>
+            <th class="num">N°</th><th>Fecha</th><th class="num">Blanco</th><th class="num">Negro</th><th>Ganó</th>
+            ${ju ? `<th>${dn(ju)}</th>` : '<th class="num col-jug">Jugadores</th>'}
+          </tr></thead>
+          <tbody>
+            ${lista.map(m => {
+              const gana = ganadorTexto(m);
+              const res = ju ? resultadoEquipo(m, m.lineup[ju]) : null;
+              return `<tr data-href="${linkPartido(m)}">
+                <td class="num" style="color:var(--muted);">${numero.get(m)}</td>
+                <td style="font-family:var(--font-mono);font-size:12.5px;">${fmtDate(m.date)}</td>
+                <td class="num" style="${gana==='Blanco'?'font-weight:700;':''}">${m.golesBlanco}</td>
+                <td class="num" style="${gana==='Negro'?'font-weight:700;':''}">${m.golesNegro}</td>
+                <td>${gana==='Empate' ? '<span class="e">Empate</span>' : `<span class="team-dot team-dot-${gana==='Blanco'?'b':'n'}"></span>${gana}`}</td>
+                ${ju ? `<td><span class="streak-chip chip-${res}">${res}</span> <span style="font-size:12px;color:var(--muted);">con ${m.lineup[ju]===0?'Blanco':'Negro'}</span></td>` : `<td class="num col-jug">${Object.keys(m.lineup).length}</td>`}
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`}
+    </div>
+  `;
+  document.getElementById('pt-anio').addEventListener('change', e => { _partidosAnio = e.target.value; renderPartidosView(el); });
+  document.getElementById('pt-jugador').addEventListener('change', e => { _partidosJugador = e.target.value; renderPartidosView(el); });
+  el.querySelectorAll('#pt-tabla tbody tr').forEach(tr => tr.addEventListener('click', () => irA(tr.dataset.href)));
+}
+
+function renderPartidoDetalle(el, m){
+  const todos = partidosOrdenados(STATE.matches);
+  const idx = todos.indexOf(m);
+  const ant = todos[idx-1], sig = todos[idx+1];
+  const elo = calcularElo(STATE.matches);
+  const info = elo.porPartido.get(m);
+  const gana = ganadorTexto(m);
+  const equipo = (eq) => {
+    const jug = Object.keys(m.lineup).filter(k => m.lineup[k] === eq)
+      .sort((a,b) => (info ? info.pre[b]-info.pre[a] : 0) || displayName(a).localeCompare(displayName(b)));
+    const res = resultadoEquipo(m, eq);
+    const delta = info ? (eq===0 ? info.deltaBlanco : -info.deltaBlanco) : null;
+    return `
+      <div class="card equipo-partido ${eq===0?'eq-blanco':'eq-negro'}">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
+          <div style="font-family:var(--font-display);font-size:16px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;">
+            ${eq===0?'Blanco':'Negro'} <span class="streak-chip chip-${res}" style="margin-left:6px;vertical-align:2px;">${res}</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">${jug.length} jugadores</div>
+        </div>
+        <table class="stat-table tabla-estatica">
+          <thead><tr><th>Jugador</th><th class="num">Rating previo</th></tr></thead>
+          <tbody>${jug.map(k => `<tr>
+            <td class="rank-name"><a href="${linkJugador(k)}" class="link-jugador">${dn(k)}</a></td>
+            <td class="num">${info ? Math.round(info.pre[k]) : '—'}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        ${info ? `<div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-soft);margin-top:10px;">
+          <span>Promedio: <strong style="font-family:var(--font-mono);">${Math.round(eq===0?info.mediaBlanco:info.mediaNegro)}</strong></span>
+          <span>Cada uno: <strong class="${delta>=0?'g':'p'}" style="font-family:var(--font-mono);">${delta>=0?'+':'−'}${Math.abs(delta).toFixed(1)}</strong></span>
+        </div>` : ''}
+      </div>`;
+  };
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+      <a href="#partidos" class="btn secondary" style="text-decoration:none;padding:6px 12px;font-size:12.5px;"><i class="ti ti-arrow-left" aria-hidden="true"></i> Todos los partidos</a>
+      <div style="display:flex;gap:6px;">
+        ${ant ? `<a href="${linkPartido(ant)}" class="btn secondary" style="text-decoration:none;padding:6px 12px;font-size:12.5px;" title="Partido anterior"><i class="ti ti-chevron-left" aria-hidden="true"></i> Anterior</a>` : ''}
+        ${sig ? `<a href="${linkPartido(sig)}" class="btn secondary" style="text-decoration:none;padding:6px 12px;font-size:12.5px;" title="Partido siguiente">Siguiente <i class="ti ti-chevron-right" aria-hidden="true"></i></a>` : ''}
+        <button class="btn secondary" id="pt-link" style="padding:6px 12px;font-size:12.5px;"><i class="ti ti-link" aria-hidden="true"></i> Copiar link</button>
+      </div>
+    </div>
+    <div class="card marcador" style="margin-bottom:16px;text-align:center;">
+      <div style="font-size:12px;color:var(--muted);font-family:var(--font-mono);">Partido N° ${idx+1} · ${fmtDate(m.date)}</div>
+      <div class="marcador-goles">
+        <span class="marcador-eq">Blanco</span>
+        <span class="marcador-num">${m.golesBlanco}<span style="color:var(--muted);margin:0 .25em;">-</span>${m.golesNegro}</span>
+        <span class="marcador-eq">Negro</span>
+      </div>
+      <div style="font-size:13px;color:var(--ink-soft);">${gana==='Empate' ? 'Empate' : 'Ganó el ' + gana}${info ? ` · Antes del partido, el rating le daba al Blanco una expectativa de ${fmtPct(info.expBlanco)}` : ''}</div>
+    </div>
+    <div class="grid-2">
+      ${equipo(0)}
+      ${equipo(1)}
+    </div>
+  `;
+  document.getElementById('pt-link').addEventListener('click', () => copiarLink(linkPartido(m)));
+}
 
 /* ============== VISTA PAREJAS ============== */
 
@@ -1750,11 +2195,63 @@ function renderEquiposAsignarView(sub, ordenados){
         <span style="font-size:13px;color:var(--muted);">Equipo B</span>
       </div>
     </div>
-    <div class="player-pill-list" id="eq-asig-pills" style="margin-bottom:24px;"></div>
+    <div class="player-pill-list" id="eq-asig-pills" style="margin-bottom:16px;"></div>
+    <div class="card" style="margin-bottom:24px;">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <button class="btn" id="eq-sugerir"><i class="ti ti-wand" aria-hidden="true"></i> Sugerir equipos parejos</button>
+        <button class="btn secondary" id="eq-limpiar">Limpiar asignación</button>
+        <span style="font-size:12px;color:var(--muted);flex:1;min-width:220px;">Busca las divisiones con el rating promedio más parecido. Respeta a los que ya asignaste a mano, así podés fijar a alguien en un equipo.</span>
+      </div>
+      <div id="eq-sugerencias"></div>
+    </div>
     <div id="eq-asig-metricas"></div>
   `;
+  document.getElementById('eq-sugerir').addEventListener('click', renderSugerencias);
+  document.getElementById('eq-limpiar').addEventListener('click', () => {
+    _equiposSeleccion.forEach(k => delete _equiposAsignacion[k]);
+    document.getElementById('eq-sugerencias').innerHTML = '';
+    renderAsigPills(); renderAsigMetricas();
+  });
   renderAsigPills();
   renderAsigMetricas();
+}
+
+function renderSugerencias(){
+  const wrap = document.getElementById('eq-sugerencias');
+  const jug = _equiposSeleccion.slice();
+  if(jug.length < 4){ wrap.innerHTML = `<p style="font-size:13px;color:var(--terra);margin:12px 0 0;">Elegí al menos 4 jugadores.</p>`; return; }
+  if(jug.length > 18){ wrap.innerHTML = `<p style="font-size:13px;color:var(--terra);margin:12px 0 0;">Son demasiados jugadores para probar todas las divisiones (máximo 18).</p>`; return; }
+  const elo = calcularElo(STATE.matches);
+  const fijos = {};
+  jug.forEach(k => { if(_equiposAsignacion[k]) fijos[k] = _equiposAsignacion[k]; });
+  const ops = sugerirEquipos(jug, elo.rating, fijos, 3);
+  if(!ops.length){ wrap.innerHTML = `<p style="font-size:13px;color:var(--terra);margin:12px 0 0;">Con los fijados a mano no hay forma de dividir en dos equipos de igual tamaño. Liberá a alguno.</p>`; return; }
+  const lista = (arr) => arr.slice().sort((a,b)=>elo.rating(b)-elo.rating(a))
+    .map(k => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0;"><span>${dn(k)}${fijos[k]?' <i class="ti ti-pin" style="font-size:12px;color:var(--muted);" title="Fijado a mano"></i>':''}</span><span style="font-family:var(--font-mono);color:var(--muted);">${Math.round(elo.rating(k))}</span></div>`).join('');
+  wrap.innerHTML = `
+    <div class="grid-3" style="margin-top:16px;">
+      ${ops.map((o,i) => `
+        <div class="metric" style="padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
+            <strong style="font-family:var(--font-display);text-transform:uppercase;letter-spacing:.5px;">Opción ${i+1}</strong>
+            <span style="font-size:12px;color:var(--muted);">A ${fmtPct(o.expA)} · B ${fmtPct(1-o.expA)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin:6px 0 4px;"><span class="team-badge-A">A</span><span style="font-size:12px;color:var(--muted);">promedio ${Math.round(o.mediaA)}</span></div>
+          ${lista(o.A)}
+          <div style="display:flex;align-items:center;gap:6px;margin:10px 0 4px;"><span class="team-badge-B">B</span><span style="font-size:12px;color:var(--muted);">promedio ${Math.round(o.mediaB)}</span></div>
+          ${lista(o.B)}
+          <button class="btn secondary" data-usar="${i}" style="width:100%;margin-top:12px;padding:6px 10px;font-size:12.5px;">Usar esta</button>
+        </div>`).join('')}
+    </div>
+    <p style="font-size:11.5px;color:var(--muted);margin:10px 0 0;">El porcentaje es la expectativa según el rating: 50% / 50% es lo más parejo posible. El rating predice algo mejor que tirar una moneda, no mucho más, así que tomalo como una guía.${jug.length%2 ? ' Con un número impar de jugadores, el equipo con uno más tiene una ventaja que el rating no tiene en cuenta.' : ''}</p>
+  `;
+  wrap.querySelectorAll('[data-usar]').forEach(btn => btn.addEventListener('click', () => {
+    const o = ops[+btn.dataset.usar];
+    o.A.forEach(k => _equiposAsignacion[k] = 'A');
+    o.B.forEach(k => _equiposAsignacion[k] = 'B');
+    renderAsigPills(); renderAsigMetricas();
+    document.getElementById('eq-asig-metricas').scrollIntoView({behavior:'smooth', block:'start'});
+  }));
 }
 
 function renderAsigPills(){
@@ -1790,6 +2287,9 @@ function renderAsigMetricas(){
     return;
   }
   const m = calcularMetricasEquipos(STATE.matches, eqA, eqB);
+  const eloEq = calcularElo(STATE.matches);
+  const mediaElo = arr => arr.reduce((s,k)=>s+eloEq.rating(k),0)/arr.length;
+  const eloA = mediaElo(eqA), eloB = mediaElo(eqB), expA = expectativa(eloA, eloB);
   const sinAsignar = _equiposSeleccion.length - eqA.length - eqB.length;
 
   const checkCantidad = eqA.length === eqB.length
@@ -1860,6 +2360,16 @@ function renderAsigMetricas(){
       ${teamCard('B', m.B, m.cruzadoBvsA, 'B')}
     </div>
     <div class="card" style="margin-bottom:20px;">
+      <p class="label" style="font-size:11px;text-transform:uppercase;color:var(--muted);margin:0 0 8px;">Según el rating</p>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap;">
+        <span style="font-size:13px;"><span class="team-badge-A" style="width:20px;height:20px;font-size:11px;">A</span> promedio <strong style="font-family:var(--font-mono);">${Math.round(eloA)}</strong></span>
+        <div style="flex:1;min-width:140px;height:20px;border-radius:4px;overflow:hidden;display:flex;border:1px solid var(--line);">
+          <div style="width:${(expA*100).toFixed(1)}%;background:var(--grass);"></div>
+          <div style="flex:1;background:var(--terra);margin-left:2px;"></div>
+        </div>
+        <span style="font-size:13px;">promedio <strong style="font-family:var(--font-mono);">${Math.round(eloB)}</strong> <span class="team-badge-B" style="width:20px;height:20px;font-size:11px;">B</span></span>
+        <span style="font-size:12.5px;color:var(--ink-soft);width:100%;">Expectativa: A <strong>${fmtPct(expA)}</strong> · B <strong>${fmtPct(1-expA)}</strong></span>
+      </div>
       <p class="label" style="font-size:11px;text-transform:uppercase;color:var(--muted);margin:0 0 12px;">Balance general del historial cruzado</p>
       <div class="grid-2" style="gap:16px;">
         <div>
