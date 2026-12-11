@@ -432,10 +432,11 @@ function rendimientoConOtros(matches, jugador){
 const FICHA_TOP_N = 8;
 const FICHA_MIN_PJ = 5;
 
-function topRendimiento(lista){
+// mejores: G/(G+P) por encima del piso (el G/(G+P) general del jugador); peores: por debajo
+function topRendimiento(lista, piso, peores){
   return lista
-    .filter(o => o.total >= FICHA_MIN_PJ && o.ratioGP !== null)
-    .sort((a,b) => (b.ratioGP - a.ratioGP) || (b.total - a.total))
+    .filter(o => o.total >= FICHA_MIN_PJ && o.ratioGP !== null && (piso === null || (peores ? o.ratioGP < piso : o.ratioGP > piso)))
+    .sort((a,b) => (peores ? a.ratioGP - b.ratioGP : b.ratioGP - a.ratioGP) || (b.total - a.total))
     .slice(0, FICHA_TOP_N);
 }
 
@@ -1739,8 +1740,9 @@ function dibujarGraficoElo(cont, hist){
 
 function tablasRendimientoHtml(jugador, matches){
   const r = rendimientoConOtros(matches, jugador);
-  function tabla(titulo, lista, vacio){
-    const top = topRendimiento(lista);
+  const piso = statsIndividuales(matches, jugador).ratioGP;
+  function tabla(titulo, lista, peores, vacio){
+    const top = topRendimiento(lista, piso, peores);
     const body = top.length === 0
       ? `<div style="font-size:12.5px;color:var(--muted);padding:6px 0;">${vacio}</div>`
       : `<div class="table-scroll"><table class="stat-table ficha-top">
@@ -1752,7 +1754,7 @@ function tablasRendimientoHtml(jugador, matches){
               <td class="num g">${o.G}</td>
               <td class="num e">${o.E}</td>
               <td class="num p">${o.P}</td>
-              <td class="num" style="background:${colorSemaforo(o.ratioGP)};">${fmtPct(o.ratioGP)}</td>
+              <td class="num" style="background:${colorSemaforo(o.ratioGP, piso === null ? undefined : piso)};">${fmtPct(o.ratioGP)}</td>
             </tr>`).join('')}
           </tbody></table></div>`;
     return `
@@ -1761,11 +1763,14 @@ function tablasRendimientoHtml(jugador, matches){
         ${body}
       </div>`;
   }
-  const nota = `Top ${FICHA_TOP_N}, mínimo ${FICHA_MIN_PJ} partidos, ordenado por G/(G+P) de ${dn(jugador)}`;
+  const pisoTxt = fmtPct(piso);
+  const nota = `Hasta ${FICHA_TOP_N} por tabla, mínimo ${FICHA_MIN_PJ} partidos. El piso es el G/(G+P) general de ${dn(jugador)} (${pisoTxt}): en las de mejor rendimiento aparecen los que están por encima y en las de peor, los que están por debajo. El color también se centra en ese ${pisoTxt}.`;
   return `
     <div class="grid-2" style="margin-top:16px;">
-      ${tabla('Mejor rendimiento jugando juntos', r.juntos, `Nadie jugó ${FICHA_MIN_PJ}+ partidos en el mismo equipo que ${dn(jugador)}.`)}
-      ${tabla('Mejor rendimiento enfrentados', r.contra, `Nadie lo enfrentó en ${FICHA_MIN_PJ}+ partidos.`)}
+      ${tabla('Mejor rendimiento jugando juntos', r.juntos, false, `Nadie con ${FICHA_MIN_PJ}+ partidos juntos supera su ${pisoTxt}.`)}
+      ${tabla('Mejor rendimiento enfrentados', r.contra, false, `Contra nadie con ${FICHA_MIN_PJ}+ partidos supera su ${pisoTxt}.`)}
+      ${tabla('Peor rendimiento jugando juntos', r.juntos, true, `Nadie con ${FICHA_MIN_PJ}+ partidos juntos queda por debajo de su ${pisoTxt}.`)}
+      ${tabla('Peor rendimiento enfrentados', r.contra, true, `Contra nadie con ${FICHA_MIN_PJ}+ partidos queda por debajo de su ${pisoTxt}.`)}
     </div>
     <div style="font-size:11px;color:var(--muted);margin-top:6px;">${nota}</div>
   `;
